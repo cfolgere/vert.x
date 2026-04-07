@@ -105,7 +105,7 @@ public class SSLHelperTest extends VertxTestBase {
   }
 
   @Test
-  public void testPreserveEnabledCipherSuitesOrder() throws Exception {
+  public void testPreserveEnabledCipherSuitesSet() throws Exception {
     SSLContext context = SSLContext.getInstance("TLS");
     context.init(null, null, null);
     SSLEngine engine = context.createSSLEngine();
@@ -122,6 +122,33 @@ public class SSLHelperTest extends VertxTestBase {
       .buildContextProvider(options.getSslOptions(), (ContextInternal) vertx.getOrCreateContext())
       .onComplete(onSuccess(sslContextProvider -> {
         assertEquals(new HashSet<>(Arrays.asList(createEngine(sslContextProvider).getEnabledCipherSuites())), new HashSet<>(Arrays.asList(engine.getEnabledCipherSuites())));
+        testComplete();
+      }));
+    await();
+  }
+
+  @Test
+  public void testPreserveEnabledCipherSuitesOrder() throws Exception {
+    SSLContext context = SSLContext.getInstance("TLS");
+    context.init(null, null, null);
+    SSLEngine engine = context.createSSLEngine();
+    List<String> configuredCipherSuites = new ArrayList<>(Arrays.asList(engine.getEnabledCipherSuites()));
+    assertTrue(configuredCipherSuites.size() > 1);
+    Collections.shuffle(configuredCipherSuites, new Random(12345));
+
+    HttpServerOptions options = new HttpServerOptions();
+    for (String suite : configuredCipherSuites) {
+      options.addEnabledCipherSuite(suite);
+    }
+
+    SSLHelper helper = new SSLHelper(options.setKeyCertOptions(Cert.SERVER_JKS.get()), null);
+    helper
+      .buildContextProvider(options.getSslOptions(), (ContextInternal) vertx.getOrCreateContext())
+      .onComplete(onSuccess(sslContextProvider -> {
+        SSLEngine nonSniEngine = sslContextProvider
+          .createClientContext(null, false, false)
+          .newEngine(ByteBufAllocator.DEFAULT);
+        assertEquals(configuredCipherSuites, Arrays.asList(nonSniEngine.getEnabledCipherSuites()));
         testComplete();
       }));
     await();
